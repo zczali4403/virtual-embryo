@@ -1,0 +1,14 @@
+# Direct runtime dependencies; use requirements.lock.txt for the tested versions.
+# Python 3.11; install PyTorch separately for your CPU/CUDA environment, e.g.:
+# python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+numpy>=1.26,<3
+scipy>=1.12,<2
+pandas>=2.2,<4
+h5py>=3.11,<4
+anndata>=0.12,<0.13
+scikit-learn>=1.5,<2
+scanpy>=1.11,<1.12
+matplotlib>=3.9,<4
+umap-learn>=0.5.7,<0.6
+pynndescent>=0.5.13,<0.8
+bbknn==1.6.0
