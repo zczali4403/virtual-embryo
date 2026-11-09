@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def arguments(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument('--config', type=Path, help='JSON parameter file; command-line options override it')
-    p.add_argument('--vae-dir', type=Path, default=ROOT/'output/task1/03.joint_training/vae')
-    p.add_argument('--flow-dir', type=Path, default=ROOT/'output/task1/03.joint_training/flow')
+    p.add_argument('--vae-dir', type=Path, default=ROOT/'output/task1/02.joint_training/vae')
+    p.add_argument('--flow-dir', type=Path, default=ROOT/'output/task1/02.joint_training/flow')
     p.add_argument('--output-dir', type=Path, help='Defaults to --flow-dir')
     p.add_argument('--source', default='Official')
     p.add_argument('--start', default='E10.5')

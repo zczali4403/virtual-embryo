@@ -23,11 +23,11 @@ Cell counts after preprocessing:
 
 ## Submission Score
 
-Earlier submission, before joint training:
+Joint VAE–flow model:
 
 | Overall | de_score | de_direction | mmd_u | variogram |
 | ---: | ---: | ---: | ---: | ---: |
-| **71.07** | 67.5 | 80.0 | 64.7 | 74.0 |
+| **74.91** | 72.5 | 81.9 | 69.5 | 77.3 |
 
 ## TODO
 

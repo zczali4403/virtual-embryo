@@ -18,7 +18,7 @@ def arguments(argv=None):
     p.add_argument('--config', type=Path, help='JSON parameters; command-line options override them')
     p.add_argument('--vae-dir', type=Path, default=ROOT/'output/task1/01.hurdle_vae')
     p.add_argument('--input-cache-dir', type=Path, help='Defaults to --vae-dir')
-    p.add_argument('--output-dir', type=Path, default=ROOT/'output/task1/03.joint_training')
+    p.add_argument('--output-dir', type=Path, default=ROOT/'output/task1/02.joint_training')
     p.add_argument('--steps', type=int, default=20000)
     p.add_argument('--batch-size', type=int, default=128, help='VAE reconstruction batch')
     p.add_argument('--ot-batch-size', type=int, default=512, help='Cells per OT endpoint')
