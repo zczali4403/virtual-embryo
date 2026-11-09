@@ -1,0 +1,18 @@
+{
+  "steps": 5000,
+  "batch_size": 128,
+  "ot_batch_size": 128,
+  "vae_lr": 0.00001,
+  "flow_lr": 0.0001,
+  "fm_weight": 1.0,
+  "fm_warmup_steps": 1000,
+  "anchor_weight": 0.1,
+  "eval_cells": 64,
+  "eval_every": 500,
+  "checkpoint_every": 500,
+  "log_every": 100,
+  "rk4_steps_per_unit": 16,
+  "device": "auto",
+  "threads": 4,
+  "seed": 2026
+}

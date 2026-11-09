@@ -7,15 +7,16 @@ from torch import nn
 
 METHOD = 'adjacent_stage_exact_minibatch_ot_cfm_v1'
 
-@torch.no_grad()
 def exact_ot_pair(x0, x1):
-    """Uniform equal-size balanced OT = an exact linear assignment, not kNN."""
+    """Solve a discrete OT assignment, then gather endpoints with gradients."""
     if x0.shape != x1.shape or x0.ndim != 2 or not len(x0):
         raise ValueError('Exact OT needs equal nonempty endpoint minibatches')
-    cost = (x0.square().sum(1)[:, None]+x1.square().sum(1)[None, :]-2*x0@x1.T).clamp_min(0)
-    _, column = linear_sum_assignment(cost.detach().cpu().numpy())
-    permutation = torch.as_tensor(column, device=x1.device, dtype=torch.long)
-    return x1[permutation], permutation, cost[torch.arange(len(x0), device=x0.device), permutation].mean()
+    with torch.no_grad():
+        cost = (x0.square().sum(1)[:, None]+x1.square().sum(1)[None, :]-2*x0@x1.T).clamp_min(0)
+        _, column = linear_sum_assignment(cost.cpu().numpy())
+        permutation = torch.as_tensor(column, device=x1.device, dtype=torch.long)
+        value = cost[torch.arange(len(x0), device=x0.device), permutation].mean()
+    return x1[permutation], permutation, value
 
 
 def conditional_path(x0, x1, s, t0, t1, noise=None, sigma=0.):

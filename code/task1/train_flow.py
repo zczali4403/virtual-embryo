@@ -14,7 +14,8 @@ def arguments(argv=None):
     p.add_argument('--model-dir', type=Path, default=ROOT/'output/task1/01.hurdle_vae')
     p.add_argument('--output-dir', type=Path, default=ROOT/'output/task1/02.ot_flow_matching')
     p.add_argument('--datasets', nargs='+', help='Defaults to every dataset')
-    p.add_argument('--pairing', choices=('within_dataset', 'pooled'), default='within_dataset')
+    p.add_argument('--pairing', choices=('within_dataset', 'pooled'), default='within_dataset',
+                   help='Pair adjacent observed stages within each dataset; pooled combines datasets')
     p.add_argument('--time-map', type=Path, help='Stage-to-time JSON; default is chronological stage rank')
     p.add_argument('--steps', type=int, default=20000)
     p.add_argument('--batch-size', type=int, default=512)

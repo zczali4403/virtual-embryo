@@ -202,7 +202,8 @@ def train(z, obs, intervals, center, scale, stage_times, cfg, hashes):
     else:
         initial, rows = evaluate(ema, audit_bank, 0)
         validation.append(initial); interval_validation.extend(rows)
-    print(f'OT-CFM: {len(z):,} cells, {len(intervals)} adjacent intervals, {z.shape[1]}D; {device}.', flush=True)
+    print(f'OT-CFM: {len(z):,} cells, {len(intervals)} adjacent intervals, {z.shape[1]}D; '
+          f'pairing={cfg.pairing}; {device}.', flush=True)
     print(f'{len(audit_bank)} intervals have cell-held-out evaluation; no temporal holdout. '
           'VAE is frozen and was fit on these cells.', flush=True)
     print('Exact balanced minibatch OT; shared state/time field; dataset and celltype are not field inputs.', flush=True)
