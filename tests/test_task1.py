@@ -65,6 +65,27 @@ class ScientificInvariants(unittest.TestCase):
         shifted_anchor.backward()
         torch.testing.assert_close(vae.mean.bias.grad, torch.full((4,), .1))
 
+    def test_encoder_fm_ramp_does_not_weaken_flow_training(self):
+        from train_joint import flow_objective
+        torch.manual_seed(13)
+        vae = HurdleVAE(16, 2, 4, 16, dropout=0.).eval()
+        field = VelocityField(4, 16, 2)
+        x0, x1 = torch.rand(5, 16), torch.rand(5, 16)
+        batch = torch.zeros(5, dtype=torch.long)
+        with torch.no_grad():
+            a0, _ = vae.encode(x0, batch); a1, _ = vae.encode(x1, batch)
+        results = []
+        for weight in (1., .2, 0.):
+            vae.zero_grad(); field.zero_grad()
+            fm, _, _ = flow_objective(vae, field, x0, x1, batch, batch, a0, a1,
+                torch.zeros(4), 1., 0., 1., torch.full((5, 1), .5), encoder_weight=weight)
+            fm.backward()
+            results.append((fm.detach(), vae.encoder1.linear.weight.grad.clone(), field.output.weight.grad.clone()))
+        for weight, result in zip((1., .2, 0.), results):
+            torch.testing.assert_close(result[0], results[0][0], rtol=0, atol=0)
+            torch.testing.assert_close(result[1], results[0][1]*weight)
+            torch.testing.assert_close(result[2], results[0][2], rtol=0, atol=0)
+
     def test_ot_respects_dataset_boundaries_unless_pooling_is_requested(self):
         # Disjoint stage coverage distinguishes per-dataset and global adjacency.
         obs = pd.DataFrame([
@@ -160,6 +181,17 @@ class ScientificInvariants(unittest.TestCase):
 
 
 class ExperimentConfiguration(unittest.TestCase):
+    def test_joint_flow_defaults_align_with_frozen_baseline(self):
+        joint = importlib.import_module('train_joint').arguments(['--config', str(ROOT/'configs/task1/joint.json')])
+        frozen = importlib.import_module('train_flow').arguments(['--config', str(ROOT/'configs/task1/flow.json')])
+        for j, f in (('steps', 'steps'), ('ot_batch_size', 'batch_size'), ('flow_lr', 'lr'),
+                     ('hidden', 'hidden'), ('depth', 'depth'), ('warmup_steps', 'warmup_steps'),
+                     ('ema_decay', 'ema_decay'), ('validation_fraction', 'validation_fraction'), ('seed', 'seed')):
+            self.assertEqual(getattr(joint, j), getattr(frozen, f))
+        self.assertAlmostEqual(joint.vae_lr/joint.flow_lr, .1)
+        self.assertNotIn('flow_dir', vars(joint))
+        self.assertNotIn('freeze_vae', vars(joint))
+
     def test_checked_in_configs_match_parser_options(self):
         for entry, name in (('train_vae', 'vae'), ('train_flow', 'flow'), ('train_joint', 'joint'), ('predict', 'predict')):
             with self.subTest(entry=entry):

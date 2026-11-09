@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Jointly fine-tune a pretrained VAE and within-dataset OT flow."""
+"""Jointly optimize a pretrained VAE and a randomly initialized OT flow."""
 import argparse
+import copy
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import time
@@ -15,21 +17,26 @@ def arguments(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument('--config', type=Path, help='JSON parameters; command-line options override them')
     p.add_argument('--vae-dir', type=Path, default=ROOT/'output/task1/01.hurdle_vae')
-    p.add_argument('--flow-dir', type=Path, default=ROOT/'output/task1/02.ot_flow_matching')
     p.add_argument('--input-cache-dir', type=Path, help='Defaults to --vae-dir')
-    p.add_argument('--output-dir', type=Path, default=ROOT/'output/task1/03.joint_finetune')
-    p.add_argument('--steps', type=int, default=5000)
+    p.add_argument('--output-dir', type=Path, default=ROOT/'output/task1/03.joint_training')
+    p.add_argument('--steps', type=int, default=20000)
     p.add_argument('--batch-size', type=int, default=128, help='VAE reconstruction batch')
-    p.add_argument('--ot-batch-size', type=int, default=128, help='Cells per OT endpoint')
-    p.add_argument('--vae-lr', type=float, default=1e-5)
-    p.add_argument('--flow-lr', type=float, default=1e-4)
+    p.add_argument('--ot-batch-size', type=int, default=512, help='Cells per OT endpoint')
+    p.add_argument('--hidden', type=int, default=256, help='Flow hidden width')
+    p.add_argument('--depth', type=int, default=4, help='Flow depth')
+    p.add_argument('--vae-lr', type=float, default=5e-5)
+    p.add_argument('--flow-lr', type=float, default=5e-4)
+    p.add_argument('--warmup-steps', type=int, default=500, help='Learning-rate warmup followed by cosine decay')
+    p.add_argument('--ema-decay', type=float, default=.995)
+    p.add_argument('--time-map', type=Path, help='Stage-to-time JSON; default is chronological stage rank')
+    p.add_argument('--validation-fraction', type=float, default=.1)
     p.add_argument('--fm-weight', type=float, default=1.)
-    p.add_argument('--fm-warmup-steps', type=int, default=1000)
+    p.add_argument('--fm-warmup-steps', type=int, default=1000, help='Ramp FM gradients into the encoder; flow gradients keep full weight')
     p.add_argument('--anchor-weight', type=float, default=.1)
     p.add_argument('--eval-cells', type=int, default=64)
-    p.add_argument('--eval-every', type=int, default=500)
-    p.add_argument('--checkpoint-every', type=int, default=500)
-    p.add_argument('--log-every', type=int, default=100)
+    p.add_argument('--eval-every', type=int, default=1000)
+    p.add_argument('--checkpoint-every', type=int, default=1000)
+    p.add_argument('--log-every', type=int, default=200)
     p.add_argument('--rk4-steps-per-unit', type=int, default=16)
     p.add_argument('--device', default='auto')
     p.add_argument('--threads', type=int, default=4)
@@ -51,22 +58,20 @@ def load_data(cfg):
     import h5py
     from anndata.io import read_elem
     import numpy as np
-    import pandas as pd
     from scipy import sparse
     import torch
     from vae.data import CACHE_NAME, SparseExpression, read_sparse_x
+    from flow.trainer import load_inputs
+    from flow.model import METHOD
 
-    vae_saved = torch.load(cfg.vae_dir/'model.pt', map_location='cpu', weights_only=True)
-    flow_saved = torch.load(cfg.flow_dir/'model.pt', map_location='cpu', weights_only=True)
-    if flow_saved['settings']['pairing'] != 'within_dataset':
-        raise ValueError('Joint fine-tuning requires the within-dataset flow checkpoint')
+    # Reuse the flow-only split, stage times and normalization without loading a flow.
+    input_cfg = SimpleNamespace(model_dir=cfg.vae_dir, datasets=None, time_map=cfg.time_map,
+                                validation_fraction=cfg.validation_fraction, seed=cfg.seed)
+    obs, _, vae_saved, center, scale, stage_times, hashes = load_inputs(input_cfg)
+    flow_info = dict(method=METHOD, center=torch.from_numpy(center), scale=scale,
+                     stage_times=stage_times, hashes=hashes, settings=dict(pairing='within_dataset'))
     embedding = cfg.vae_dir/'embeddings_ALL_NOT_FOR_SUBMISSION.h5ad'
-    expected = {Path(k).name: v for k, v in flow_saved['hashes'].items()}
-    for path in (cfg.vae_dir/'model.pt', embedding):
-        if file_hash(path) != expected[path.name]:
-            raise ValueError('The starting flow and VAE must use the same latent coordinates')
     with h5py.File(embedding, 'r') as handle:
-        obs = read_elem(handle['obs'])
         anchor = torch.from_numpy(np.asarray(handle['obsm']['X_vae'], dtype=np.float32))
     cache = (cfg.input_cache_dir or cfg.vae_dir)/CACHE_NAME
     with h5py.File(cache, 'r') as handle:
@@ -74,12 +79,6 @@ def load_data(cfg):
     if not cached_obs.index.equals(obs.index) or var.index.tolist() != vae_saved['gene_names']:
         raise ValueError('Expression, reference embeddings and genes must have identical order')
     x = SparseExpression(read_sparse_x(cache))
-    splits = pd.read_csv(cfg.flow_dir/'cell_splits_and_coverage.csv.gz', index_col=0)['split']
-    if not splits.index.equals(obs.index):
-        raise ValueError('Use a flow trained on the full VAE cell set')
-    obs = obs.copy()
-    obs['split'] = splits.to_numpy()
-    obs['time'] = obs.stage.astype(str).map(flow_saved['stage_times']).astype(float)
     batches = torch.tensor(obs.source.astype(str).map(
         {name: i for i, name in enumerate(vae_saved['batch_names'])}).to_numpy(), dtype=torch.long)
     ranks = torch.tensor(obs.stage.astype(str).map(
@@ -89,19 +88,23 @@ def load_data(cfg):
         raise ValueError('BBKNN graph must match the pretrained VAE')
     graph = sparse.load_npz(graph_path).tocsr()
     train_rows = np.flatnonzero(obs.split.eq('train').to_numpy())
-    # Exclude validation cells as contrastive partners during fine-tuning.
+    # Exclude validation cells as contrastive partners during joint training.
     graph = graph.multiply(obs.split.eq('train').to_numpy()[None, :]).tocsr()
     graph.eliminate_zeros()
-    return x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_saved
+    return x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_info
 
 
-def flow_objective(vae, field, x0, x1, b0, b1, anchor0, anchor1, center, scale, t0, t1, s):
+def flow_objective(vae, field, x0, x1, b0, b1, anchor0, anchor1, center, scale, t0, t1, s,
+                   encoder_weight=1.):
     from flow.model import exact_ot_pair, conditional_path
 
     # Caller disables dropout, not autograd: both endpoints remain trainable.
     mean0, _ = vae.encode(x0, b0)
     mean1, _ = vae.encode(x1, b1)
     z0, z1 = (mean0-center)/scale, (mean1-center)/scale
+    # Keep flow learning identical while gradually allowing FM to reshape the VAE.
+    z0 = z0.detach()+encoder_weight*(z0-z0.detach())
+    z1 = z1.detach()+encoder_weight*(z1-z1.detach())
     paired, _, cost = exact_ot_pair(z0, z1)
     position, timepoint, velocity = conditional_path(z0, paired, s, t0, t1)
     fm = (field(position, timepoint)-velocity).square().mean()
@@ -161,17 +164,19 @@ def evaluate(vae, field, x, batches, anchor, intervals, center, scale, cfg, step
     return dict(step=step, **metrics), records
 
 
-def export_models(vae, field, stage_head, x, batches, obs, vae_saved, flow_saved, cfg, selected):
+def export_models(vae, field, stage_head, x, batches, obs, vae_saved, flow_info, cfg, selected):
     from vae.trainer import encode_all, save_checkpoint
 
     vae_dir, flow_dir = cfg.output_dir/'vae', cfg.output_dir/'flow'
     vae_dir.mkdir(exist_ok=True); flow_dir.mkdir(exist_ok=True)
     details = dict(steps=cfg.steps, selected_step=selected['step'], settings=vars(cfg).copy(),
-                   selection='lowest validation expression SWD, including the pretrained baseline',
+                   flow_initialization='random', vae_frozen=False,
+                   selection='lowest validation expression SWD of paired EMA models, including step zero',
                    validation=selected['validation'], temporal_holdout=False,
                    validation_cells_seen_by_pretrained_vae=True)
     details['settings'] = {k: str(v) if isinstance(v, Path) else v for k, v in details['settings'].items()}
-    updated = dict(vae_saved, model=vae.state_dict(), stage_head=stage_head.state_dict(), joint_finetune=details)
+    updated = dict(vae_saved, model=vae.state_dict(), stage_head=stage_head.state_dict(), joint_training=details,
+                   latent_warning='Use the matching flow exported by this joint training run')
     save_checkpoint(vae_dir/'model.pt', updated)
     objective = vae_saved['training_signature']
     export_cfg = SimpleNamespace(batch_size=cfg.batch_size, latent=vae.architecture['latent'],
@@ -181,10 +186,11 @@ def export_models(vae, field, stage_head, x, batches, obs, vae_saved, flow_saved
     embedding_path = vae_dir/'embeddings_ALL_NOT_FOR_SUBMISSION.h5ad'
     embedding.write_h5ad(embedding_path, compression='gzip')
     hashes = {str(path): file_hash(path) for path in (vae_dir/'model.pt', embedding_path)}
-    updated_flow = dict(flow_saved, field=field.state_dict(), hashes=hashes, joint_finetune=details,
-                       pretrained_step=flow_saved['step'], step=selected['step'], completed_steps=cfg.steps,
+    updated_flow = dict(flow_info, architecture=field.architecture, field=field.state_dict(),
+                       hashes=hashes, joint_training=details, step=selected['step'], completed_steps=cfg.steps,
                        validation=selected['validation'], selection=details['selection'])
     save_checkpoint(flow_dir/'model.pt', updated_flow)
+    (flow_dir/'stage_times.json').write_text(json.dumps(flow_info['stage_times'], indent=2))
     (cfg.output_dir/'summary.json').write_text(json.dumps(dict(status='complete', **details), indent=2))
     print(f'Joint models exported: {vae_dir} and {flow_dir}', flush=True)
 
@@ -203,16 +209,20 @@ def run(cfg):
     torch.manual_seed(cfg.seed)
     cfg.device = ('cuda:0' if torch.cuda.is_available() else 'cpu') if cfg.device == 'auto' else cfg.device
     device = torch.device(cfg.device)
-    print(f'Joint fine-tuning on {device}: loading pretrained models and expression cache', flush=True)
-    x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_saved = load_data(cfg)
+    print(f'Joint training on {device}: pretrained VAE, randomly initialized flow', flush=True)
+    x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_info = load_data(cfg)
     intervals = make_intervals(obs, SimpleNamespace(pairing='within_dataset'))
+    # Construct flow first: its initialization matches train_flow.py for this seed.
+    field = VelocityField(vae_saved['architecture']['latent'], cfg.hidden, cfg.depth,
+                          float(obs.time.min()), float(obs.time.max())).to(device)
     vae = HurdleVAE(**vae_saved['architecture']).to(device)
     vae.load_state_dict(vae_saved['model'])
     stage_head = OrdinalStageHead(vae.architecture['latent'], len(vae_saved['stage_labels'])).to(device)
     stage_head.load_state_dict(vae_saved['stage_head'])
-    field = VelocityField(**flow_saved['architecture']).to(device)
-    field.load_state_dict(flow_saved['field'])
-    center, scale = flow_saved['center'].to(device), flow_saved['scale']
+    ema_vae = copy.deepcopy(vae).eval().requires_grad_(False)
+    ema_head = copy.deepcopy(stage_head).eval().requires_grad_(False)
+    ema_field = copy.deepcopy(field).eval().requires_grad_(False)
+    center, scale = flow_info['center'].to(device), flow_info['scale']
     objective = vae_saved['training_signature']
     vae_parameters = list(vae.parameters())+list(stage_head.parameters())
     flow_parameters = list(field.parameters())
@@ -224,16 +234,21 @@ def run(cfg):
                       else torch.ones_like(sizes)).to(device)
     rng = np.random.default_rng(cfg.seed+203)
     graph_rng = np.random.default_rng(cfg.seed+204)
+    flow_rng = np.random.default_rng(cfg.seed+104)
+    sampler = torch.Generator(device=device).manual_seed(cfg.seed+105)
+    pools = [{key: torch.as_tensor(bank[key], device=device) for key in ('train0', 'train1')} for bank in intervals]
     probabilities = np.array([interval['weight'] for interval in intervals])
-    settings = {k: v for k, v in vars(cfg).items() if k not in
-                ('config', 'vae_dir', 'flow_dir', 'input_cache_dir', 'output_dir', 'resume', 'stop_after', 'device', 'threads')}
-    origins = {name: file_hash(path) for name, path in
-               (('vae', cfg.vae_dir/'model.pt'), ('flow', cfg.flow_dir/'model.pt'))}
+    settings = {k: str(v) if isinstance(v, Path) else v for k, v in vars(cfg).items() if k not in
+                ('config', 'vae_dir', 'input_cache_dir', 'output_dir', 'resume', 'stop_after', 'device', 'threads')}
+    settings['stage_times'] = flow_info['stage_times']
+    origins = {Path(path).name: value for path, value in flow_info['hashes'].items()}
+    flow_info['settings'].update(settings)
     history, validation, by_interval = [], [], []
     best_score, first_step = float('inf'), 1
 
-    def snapshot(step, record):
-        return dict(step=step, vae=vae.state_dict(), stage_head=stage_head.state_dict(), field=field.state_dict(),
+    def snapshot(step, record, averaged=False):
+        v, h, f = (ema_vae, ema_head, ema_field) if averaged else (vae, stage_head, field)
+        return dict(step=step, vae=v.state_dict(), stage_head=h.state_dict(), field=f.state_dict(),
                     validation=record, settings=settings, origins=origins)
 
     if cfg.resume:
@@ -242,7 +257,10 @@ def run(cfg):
             raise ValueError('Resume requires the same joint settings and pretrained models')
         vae.load_state_dict(saved['vae']); stage_head.load_state_dict(saved['stage_head'])
         field.load_state_dict(saved['field']); optimizer.load_state_dict(saved['optimizer'])
+        ema_vae.load_state_dict(saved['ema_vae']); ema_head.load_state_dict(saved['ema_head'])
+        ema_field.load_state_dict(saved['ema_field'])
         rng.bit_generator.state = saved['numpy_rng']; graph_rng.bit_generator.state = saved['graph_rng']
+        flow_rng.bit_generator.state = saved['flow_numpy_rng']; sampler.set_state(saved['sampler_rng'])
         torch.set_rng_state(saved['torch_rng'])
         if device.type == 'cuda' and saved['cuda_rng'] is not None:
             torch.cuda.set_rng_state(saved['cuda_rng'], device)
@@ -250,11 +268,12 @@ def run(cfg):
         best_score, first_step = saved['best_score'], saved['step']+1
         print(f'Resume joint update {first_step}; encoder, decoder, stage head and flow restored.', flush=True)
     else:
-        baseline, rows = evaluate(vae, field, x, batches, anchor, intervals, center, scale, cfg, 0)
+        baseline, rows = evaluate(ema_vae, ema_field, x, batches, anchor, intervals, center, scale, cfg, 0)
         validation.append(baseline); by_interval.extend(rows)
         best_score = baseline['expression_swd']
-        save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(0, baseline))
+        save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(0, baseline, averaged=True))
     (cfg.output_dir/'config.json').write_text(json.dumps(vars(cfg), indent=2, default=str))
+    obs[['source', 'stage', 'split']].to_csv(cfg.output_dir/'cell_splits.csv.gz', compression='gzip')
     pd.DataFrame(interval_report(intervals)).to_csv(cfg.output_dir/'intervals.csv', index=False)
     print(f'{len(train_rows):,} training cells; {len(intervals)} within-dataset intervals; '
           f'VAE lr={cfg.vae_lr:g}, flow lr={cfg.flow_lr:g}.', flush=True)
@@ -263,6 +282,9 @@ def run(cfg):
     started = time.monotonic()
     for step in range(first_step, cfg.steps+1):
         vae.train(); stage_head.train(); field.train()
+        lr_factor = min(1., step/cfg.warmup_steps)*(.1+.9*.5*(1+math.cos(math.pi*step/cfg.steps)))
+        optimizer.param_groups[0]['lr'] = cfg.vae_lr*lr_factor
+        optimizer.param_groups[1]['lr'] = cfg.flow_lr*lr_factor
         optimizer.zero_grad(set_to_none=True)
         rows = rng.choice(train_rows, cfg.batch_size, replace=True)
         xb, bb = x[rows].to(device), batches[rows].to(device)
@@ -281,42 +303,52 @@ def run(cfg):
         vae_loss.backward()
         # Release the gene-sized reconstruction graph before the OT pass.
         del components, parameters, mean, logvar, xb
-        interval = intervals[int(rng.choice(len(intervals), p=probabilities))]
-        rows0, rows1 = [rng.choice(interval[key], cfg.ot_batch_size, replace=True) for key in ('train0', 'train1')]
+        bank_index = int(flow_rng.choice(len(intervals), p=probabilities))
+        interval, pool = intervals[bank_index], pools[bank_index]
+        rows0, rows1 = [pool[key][torch.randint(len(pool[key]), (cfg.ot_batch_size,),
+                       generator=sampler, device=device)].cpu().numpy() for key in ('train0', 'train1')]
         vae.eval()  # Stable posterior means; gradients are still enabled.
-        s = torch.rand((cfg.ot_batch_size, 1), device=device)
+        s = torch.rand((cfg.ot_batch_size, 1), device=device, generator=sampler)
+        encoder_weight = min(1., step/max(1, cfg.fm_warmup_steps))
         fm, anchor_loss, cost = flow_objective(vae, field,
             x[rows0].to(device), x[rows1].to(device), batches[rows0].to(device), batches[rows1].to(device),
-            anchor[rows0].to(device), anchor[rows1].to(device), center, scale, interval['t0'], interval['t1'], s)
-        weight = cfg.fm_weight*min(1., step/max(1, cfg.fm_warmup_steps))
-        dynamics_loss = weight*fm+cfg.anchor_weight*anchor_loss
+            anchor[rows0].to(device), anchor[rows1].to(device), center, scale, interval['t0'], interval['t1'], s,
+            encoder_weight=encoder_weight)
+        dynamics_loss = cfg.fm_weight*fm+cfg.anchor_weight*anchor_loss
         if not torch.isfinite(vae_loss+dynamics_loss):
             raise RuntimeError(f'Nonfinite joint loss at step {step}')
         dynamics_loss.backward()
         vae_norm = torch.nn.utils.clip_grad_norm_(vae_parameters, 10., error_if_nonfinite=True)
         flow_norm = torch.nn.utils.clip_grad_norm_(flow_parameters, 5., error_if_nonfinite=True)
         optimizer.step()
+        with torch.no_grad():
+            for averaged, current in ((ema_vae, vae), (ema_head, stage_head), (ema_field, field)):
+                for target, parameter in zip(averaged.parameters(), current.parameters()):
+                    target.lerp_(parameter, 1-cfg.ema_decay)
         ending = step == cfg.steps or step == cfg.stop_after
         if step % cfg.log_every == 0 or ending:
             row = dict(step=step, loss=float((vae_loss+dynamics_loss).detach()),
                 reconstruction=float(reconstruction.detach()), ordinal=float(ordinal.detach()),
                 contrastive=float(contrast.detach()), fm=float(fm.detach()), anchor=float(anchor_loss.detach()),
-                fm_weight=weight, ot_cost=float(cost), vae_gradient_norm=float(vae_norm),
+                fm_weight=cfg.fm_weight, fm_encoder_weight=encoder_weight, ot_cost=float(cost),
+                vae_lr=cfg.vae_lr*lr_factor, flow_lr=cfg.flow_lr*lr_factor, vae_gradient_norm=float(vae_norm),
                 flow_gradient_norm=float(flow_norm), elapsed_seconds=time.monotonic()-started)
             history.append(row)
             print(f'Joint {step}/{cfg.steps}: VAE={float(vae_loss.detach()):.5f}, FM={row["fm"]:.5f}, '
-                  f'anchor={row["anchor"]:.5f}, FM weight={weight:.3f}', flush=True)
+                  f'anchor={row["anchor"]:.5f}, FM encoder weight={encoder_weight:.3f}', flush=True)
         if step % cfg.eval_every == 0 or ending:
-            record, records = evaluate(vae, field, x, batches, anchor, intervals, center, scale, cfg, step)
+            record, records = evaluate(ema_vae, ema_field, x, batches, anchor, intervals, center, scale, cfg, step)
             validation.append(record); by_interval.extend(records)
             if record['expression_swd'] < best_score:
                 best_score = record['expression_swd']
-                save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(step, record))
+                save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(step, record, averaged=True))
         if step % cfg.checkpoint_every == 0 or step % cfg.eval_every == 0 or ending:
             payload = snapshot(step, validation[-1])
             payload.update(optimizer=optimizer.state_dict(), best_score=best_score, history=history,
+                ema_vae=ema_vae.state_dict(), ema_head=ema_head.state_dict(), ema_field=ema_field.state_dict(),
                 validation_history=validation, by_interval=by_interval, numpy_rng=rng.bit_generator.state,
-                graph_rng=graph_rng.bit_generator.state, torch_rng=torch.get_rng_state(),
+                graph_rng=graph_rng.bit_generator.state, flow_numpy_rng=flow_rng.bit_generator.state,
+                sampler_rng=sampler.get_state(), torch_rng=torch.get_rng_state(),
                 cuda_rng=torch.cuda.get_rng_state(device) if device.type == 'cuda' else None)
             save_checkpoint(cfg.output_dir/'checkpoint.pt', payload)
             pd.DataFrame(history).to_csv(cfg.output_dir/'training_history.csv', index=False)
@@ -330,14 +362,14 @@ def run(cfg):
           f'{selected["validation"]["expression_swd"]:.5f}', flush=True)
     vae.load_state_dict(selected['vae']); stage_head.load_state_dict(selected['stage_head'])
     field.load_state_dict(selected['field'])
-    export_models(vae, field, stage_head, x, batches, obs, vae_saved, flow_saved, cfg, selected)
+    export_models(vae, field, stage_head, x, batches, obs, vae_saved, flow_info, cfg, selected)
 
 
 def main():
     cfg = arguments()
     for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
         os.environ[name] = str(cfg.threads)
-    if cfg.output_dir.resolve() in (cfg.vae_dir.resolve(), cfg.flow_dir.resolve()):
+    if cfg.output_dir.resolve() == cfg.vae_dir.resolve():
         raise ValueError('Joint output must use its own directory')
     if not cfg.resume and (cfg.output_dir/'best_model.pt').exists():
         raise FileExistsError('Joint output exists: use --resume or another --output-dir')
