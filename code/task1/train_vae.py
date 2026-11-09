@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train a single-device Hurdle VAE with BBKNN contrast and ordinal supervision."""
+"""Pretrain a Hurdle VAE with BBKNN contrast and ordinal supervision."""
 import argparse
 import json
 import os

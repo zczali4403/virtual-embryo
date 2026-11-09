@@ -1,6 +1,6 @@
 """Batch-conditioned hurdle VAE, reconstruction loss, and expression sampling.
 
-Shared by representation training and frozen-decoder flow inference. Model state
+Shared by VAE pretraining, joint optimization and expression prediction. Model state
 keys and architecture fields remain compatible with existing checkpoints.
 """
 import math

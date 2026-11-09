@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'code/task1'))
 from vae.model import HurdleVAE
 from flow.model import VelocityField, exact_ot_pair, conditional_path, rollout
-from flow.trainer import make_intervals
+from train_joint import make_intervals
 from torch import nn
 import math
 
@@ -86,8 +86,8 @@ class ScientificInvariants(unittest.TestCase):
             torch.testing.assert_close(result[1], results[0][1]*weight)
             torch.testing.assert_close(result[2], results[0][2], rtol=0, atol=0)
 
-    def test_ot_respects_dataset_boundaries_unless_pooling_is_requested(self):
-        # Disjoint stage coverage distinguishes per-dataset and global adjacency.
+    def test_ot_respects_dataset_boundaries(self):
+        # A single-stage dataset must not introduce cross-dataset transitions.
         obs = pd.DataFrame([
             ('B', 'E10.5', 2., 'train'),
             ('A', 'E8.5', 0., 'train'),
@@ -99,33 +99,18 @@ class ScientificInvariants(unittest.TestCase):
             ('A', 'E10.5', 2., 'train'),
             ('A', 'P4', 4., 'train'),
         ], columns=['source', 'stage', 'time', 'split'], index=[f'cell{i}' for i in range(9)])
-        parser = importlib.import_module('train_flow').arguments
-        config = ['--config', str(ROOT/'configs/task1/flow.json')]
-        for args in ([], config, config + ['--pairing', 'pooled']):
-            with self.subTest(args=args):
-                cfg = parser(args)
-                pooled = '--pairing' in args
-                self.assertEqual(cfg.pairing, 'pooled' if pooled else 'within_dataset')
-                intervals = make_intervals(obs, cfg)
-                if pooled:
-                    expected_intervals = [('pooled', 'E8.5', 'E9.5'), ('pooled', 'E9.5', 'E10.5'),
-                                          ('pooled', 'E10.5', 'P0'), ('pooled', 'P0', 'P4')]
-                    weights = [.25, .25, .25, .25]
-                else:
-                    expected_intervals = [('A', 'E8.5', 'E10.5'), ('A', 'E10.5', 'P4'),
-                                          ('B', 'E10.5', 'P0')]
-                    weights = [.25, .25, .5]
-                self.assertEqual([(bank['source'], bank['stage0'], bank['stage1']) for bank in intervals],
-                                 expected_intervals)
-                for bank, weight in zip(intervals, weights):
-                    self.assertAlmostEqual(bank['weight'], weight)
-                    self.assertLess(bank['t0'], bank['t1'])
-                    for side in (0, 1):
-                        for split in ('train', 'validation'):
-                            expected = set(i for i, row in enumerate(obs.itertuples())
-                                           if row.stage == bank[f'stage{side}'] and row.split == split
-                                           and (pooled or row.source == bank['source']))
-                            self.assertEqual(set(bank[f'{split}{side}']), expected)
+        intervals = make_intervals(obs)
+        self.assertEqual([(bank['source'], bank['stage0'], bank['stage1']) for bank in intervals],
+                         [('A', 'E8.5', 'E10.5'), ('A', 'E10.5', 'P4'), ('B', 'E10.5', 'P0')])
+        for bank, weight in zip(intervals, [.25, .25, .5]):
+            self.assertAlmostEqual(bank['weight'], weight)
+            self.assertLess(bank['t0'], bank['t1'])
+            for side in (0, 1):
+                for split in ('train', 'validation'):
+                    expected = set(i for i, row in enumerate(obs.itertuples())
+                                   if row.stage == bank[f'stage{side}'] and row.split == split
+                                   and row.source == bank['source'])
+                    self.assertEqual(set(bank[f'{split}{side}']), expected)
 
     def test_hurdle_checkpoint_roundtrip_mask_and_mass(self):
         for objective in ('nll', 'mse'):
@@ -181,19 +166,17 @@ class ScientificInvariants(unittest.TestCase):
 
 
 class ExperimentConfiguration(unittest.TestCase):
-    def test_joint_flow_defaults_align_with_frozen_baseline(self):
+    def test_prediction_uses_the_paired_joint_models(self):
         joint = importlib.import_module('train_joint').arguments(['--config', str(ROOT/'configs/task1/joint.json')])
-        frozen = importlib.import_module('train_flow').arguments(['--config', str(ROOT/'configs/task1/flow.json')])
-        for j, f in (('steps', 'steps'), ('ot_batch_size', 'batch_size'), ('flow_lr', 'lr'),
-                     ('hidden', 'hidden'), ('depth', 'depth'), ('warmup_steps', 'warmup_steps'),
-                     ('ema_decay', 'ema_decay'), ('validation_fraction', 'validation_fraction'), ('seed', 'seed')):
-            self.assertEqual(getattr(joint, j), getattr(frozen, f))
+        predict = importlib.import_module('predict').arguments(['--config', str(ROOT/'configs/task1/predict.json')])
+        self.assertEqual(predict.vae_dir, joint.output_dir/'vae')
+        self.assertEqual(predict.flow_dir, joint.output_dir/'flow')
         self.assertAlmostEqual(joint.vae_lr/joint.flow_lr, .1)
         self.assertNotIn('flow_dir', vars(joint))
         self.assertNotIn('freeze_vae', vars(joint))
 
     def test_checked_in_configs_match_parser_options(self):
-        for entry, name in (('train_vae', 'vae'), ('train_flow', 'flow'), ('train_joint', 'joint'), ('predict', 'predict')):
+        for entry, name in (('train_vae', 'vae'), ('train_joint', 'joint'), ('predict', 'predict')):
             with self.subTest(entry=entry):
                 parser = importlib.import_module(entry).arguments
                 path = ROOT/'configs/task1'/f'{name}.json'
@@ -208,7 +191,7 @@ class ExperimentConfiguration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary)/'experiment.json'
             path.write_text(json.dumps(dict(threads=3, seed=17, device='cpu', output_dir='runs/configured')))
-            for entry in ('train_vae', 'train_flow', 'train_joint', 'predict'):
+            for entry in ('train_vae', 'train_joint', 'predict'):
                 with self.subTest(entry=entry):
                     cfg = importlib.import_module(entry).arguments(['--config', str(path), '--threads', '2'])
                     self.assertEqual((cfg.threads, cfg.seed, cfg.device), (2, 17, 'cpu'))
@@ -226,7 +209,7 @@ class PortableEntrypoints(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             checkout = Path(temporary)
             shutil.copytree(ROOT/'code', checkout/'code', ignore=shutil.ignore_patterns('__pycache__'))
-            for entry in ('task1/train_vae.py', 'task1/train_flow.py', 'task1/train_joint.py', 'task1/predict.py',
+            for entry in ('task1/train_vae.py', 'task1/train_joint.py', 'task1/predict.py',
                           'task1/plot_umap.py'):
                 with self.subTest(entry=entry):
                     result = subprocess.run([sys.executable, str(checkout/'code'/entry), '--help'],

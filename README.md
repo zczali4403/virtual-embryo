@@ -4,9 +4,9 @@ Experiments for [Virtual Embryo Challenge](https://virtualembryo.ai/challenge) T
 
 ## Current Strategy
 
-1. Train a Hurdle VAE on official and external datasets.
+1. Pretrain a Hurdle VAE on official and external datasets.
 2. Build BBKNN neighbors in HVG–PCA space. Use connectivity-weighted contrastive learning and ordinal stage supervision to shape the latent representation.
-3. Train a randomly initialized OT flow between adjacent observed stages within each dataset. Compare a frozen VAE baseline with joint optimization from the same pretrained VAE, retaining its objectives and anchoring posterior means to its original embeddings.
+3. Jointly optimize the pretrained VAE and a randomly initialized OT flow between adjacent observed stages within each dataset. Retain the VAE objectives and anchor posterior means to the pretrained embeddings.
 
 ## Datasets
 
@@ -23,7 +23,7 @@ Cell counts after preprocessing:
 
 ## Submission Score
 
-Frozen VAE baseline:
+Earlier submission, before joint training:
 
 | Overall | de_score | de_direction | mmd_u | variogram |
 | ---: | ---: | ---: | ---: | ---: |
@@ -32,5 +32,4 @@ Frozen VAE baseline:
 ## TODO
 
 - [ ] Combine official E8.5, E9.5, and E10.5 observations for E12.5 inference.
-- [ ] Evaluate joint optimization against the frozen VAE baseline.
 - [ ] Explore the Gene Embedding Hub on Hugging Face for gene representations that could improve the model.

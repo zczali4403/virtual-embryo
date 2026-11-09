@@ -60,19 +60,48 @@ def load_data(cfg):
     import numpy as np
     from scipy import sparse
     import torch
-    from vae.data import CACHE_NAME, SparseExpression, read_sparse_x
-    from flow.trainer import load_inputs
+    from vae.data import CACHE_NAME, SparseExpression, read_sparse_x, stage_order
     from flow.model import METHOD
 
-    # Reuse the flow-only split, stage times and normalization without loading a flow.
-    input_cfg = SimpleNamespace(model_dir=cfg.vae_dir, datasets=None, time_map=cfg.time_map,
-                                validation_fraction=cfg.validation_fraction, seed=cfg.seed)
-    obs, _, vae_saved, center, scale, stage_times, hashes = load_inputs(input_cfg)
-    flow_info = dict(method=METHOD, center=torch.from_numpy(center), scale=scale,
-                     stage_times=stage_times, hashes=hashes, settings=dict(pairing='within_dataset'))
+    model_path = cfg.vae_dir/'model.pt'
+    vae_saved = torch.load(model_path, map_location='cpu', weights_only=True)
     embedding = cfg.vae_dir/'embeddings_ALL_NOT_FOR_SUBMISSION.h5ad'
     with h5py.File(embedding, 'r') as handle:
-        anchor = torch.from_numpy(np.asarray(handle['obsm']['X_vae'], dtype=np.float32))
+        obs = read_elem(handle['obs'])[['source', 'stage', 'celltype_original']].copy()
+        z = np.asarray(handle['obsm']['X_vae'], dtype=np.float32)
+    identifier_hash = hashlib.sha256('\n'.join(obs.index.astype(str)).encode()).hexdigest()
+    if identifier_hash != vae_saved['input_fingerprint']['training_cell_ids_sha256']:
+        raise ValueError('Reference embedding cell IDs do not match the pretrained VAE')
+    if z.shape != (len(obs), vae_saved['architecture']['latent']) or not np.isfinite(z).all():
+        raise ValueError('Invalid reference embeddings')
+    obs['embedding_row'] = np.arange(len(obs))
+    labels, _ = stage_order(vae_saved['stage_labels'])
+    stage_times = {label: float(i) for i, label in enumerate(labels)}
+    if cfg.time_map:
+        stage_times = {str(k): float(v) for k, v in json.loads(cfg.time_map.read_text()).items()}
+    ordered, _ = stage_order(stage_times)
+    times = np.array([stage_times[label] for label in ordered])
+    if not np.isfinite(times).all() or not (np.diff(times) > 0).all():
+        raise ValueError('Stage times must be finite and strictly chronological')
+    if set(obs.stage.astype(str))-set(stage_times):
+        raise ValueError('Missing stage times')
+    obs['time'] = obs.stage.astype(str).map(stage_times).astype(float)
+    # Fixed cell holdout per source/stage. Tiny populations stay in training.
+    rng = np.random.default_rng(cfg.seed+102)
+    heldout = np.zeros(len(obs), dtype=bool)
+    for indices in obs.groupby(['source', 'stage'], observed=True).indices.values():
+        if len(indices) >= 20:
+            n = max(2, int(round(len(indices)*cfg.validation_fraction)))
+            heldout[rng.choice(indices, min(n, len(indices)-2), replace=False)] = True
+    obs['split'] = np.where(heldout, 'validation', 'train')
+    center = z[~heldout].mean(0, dtype=np.float64).astype(np.float32)
+    scale = float(np.sqrt(np.mean((z[~heldout].astype(np.float64)-center)**2)))
+    if not math.isfinite(scale) or scale < 1e-6:
+        raise ValueError('Degenerate reference latent geometry')
+    anchor = torch.from_numpy(z)
+    hashes = {str(path): file_hash(path) for path in (model_path, embedding)}
+    flow_info = dict(method=METHOD, center=torch.from_numpy(center), scale=scale,
+                     stage_times=stage_times, hashes=hashes, settings=dict(pairing='within_dataset'))
     cache = (cfg.input_cache_dir or cfg.vae_dir)/CACHE_NAME
     with h5py.File(cache, 'r') as handle:
         cached_obs, var = read_elem(handle['obs']), read_elem(handle['var'])
@@ -92,6 +121,43 @@ def load_data(cfg):
     graph = graph.multiply(obs.split.eq('train').to_numpy()[None, :]).tocsr()
     graph.eliminate_zeros()
     return x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_info
+
+
+def make_intervals(obs):
+    """Pair adjacent observed stages within each dataset, balancing datasets."""
+    from vae.data import stage_order
+
+    groups = obs.groupby('source', observed=True).indices
+    intervals = []
+    for source, indices in groups.items():
+        stages, _ = stage_order(obs.iloc[indices].stage)
+        for earlier, later in zip(stages[:-1], stages[1:]):
+            endpoints = []
+            for stage in (earlier, later):
+                selected = indices[obs.iloc[indices].stage.astype(str).eq(stage).to_numpy()]
+                endpoints.append({split: selected[obs.iloc[selected].split.eq(split).to_numpy()]
+                                  for split in ('train', 'validation')})
+            if not all(len(endpoint['train']) for endpoint in endpoints):
+                raise ValueError('An adjacent interval has an empty training endpoint')
+            intervals.append(dict(name=f'{source}__{earlier}_to_{later}', source=str(source),
+                stage0=earlier, stage1=later,
+                t0=float(obs.iloc[endpoints[0]['train'][0]].time),
+                t1=float(obs.iloc[endpoints[1]['train'][0]].time),
+                train0=endpoints[0]['train'], train1=endpoints[1]['train'],
+                validation0=endpoints[0]['validation'], validation1=endpoints[1]['validation'],
+                weight=1./len(groups)/(len(stages)-1)))
+    if not intervals:
+        raise ValueError('No adjacent-stage intervals')
+    weight_sum = sum(bank['weight'] for bank in intervals)
+    for bank in intervals:
+        bank['weight'] /= weight_sum
+    return intervals
+
+
+def interval_report(intervals):
+    return [{**{key: bank[key] for key in ('name', 'source', 'stage0', 'stage1', 't0', 't1', 'weight')},
+             **{key+'_cells': len(bank[key]) for key in ('train0', 'train1', 'validation0', 'validation1')}}
+            for bank in intervals]
 
 
 def flow_objective(vae, field, x0, x1, b0, b1, anchor0, anchor1, center, scale, t0, t1, s,
@@ -202,7 +268,6 @@ def run(cfg):
     from vae.model import HurdleVAE, OrdinalStageHead, loss_components, graph_contrastive_loss
     from vae.trainer import save_checkpoint
     from flow.model import VelocityField
-    from flow.trainer import make_intervals, interval_report
 
     torch.set_num_threads(cfg.threads)
     torch.set_num_interop_threads(1)
@@ -211,8 +276,8 @@ def run(cfg):
     device = torch.device(cfg.device)
     print(f'Joint training on {device}: pretrained VAE, randomly initialized flow', flush=True)
     x, batches, ranks, obs, anchor, graph, train_rows, vae_saved, flow_info = load_data(cfg)
-    intervals = make_intervals(obs, SimpleNamespace(pairing='within_dataset'))
-    # Construct flow first: its initialization matches train_flow.py for this seed.
+    intervals = make_intervals(obs)
+    # Construct flow first so VAE initialization does not alter its random seed sequence.
     field = VelocityField(vae_saved['architecture']['latent'], cfg.hidden, cfg.depth,
                           float(obs.time.min()), float(obs.time.max())).to(device)
     vae = HurdleVAE(**vae_saved['architecture']).to(device)
@@ -268,10 +333,10 @@ def run(cfg):
         best_score, first_step = saved['best_score'], saved['step']+1
         print(f'Resume joint update {first_step}; encoder, decoder, stage head and flow restored.', flush=True)
     else:
-        baseline, rows = evaluate(ema_vae, ema_field, x, batches, anchor, intervals, center, scale, cfg, 0)
-        validation.append(baseline); by_interval.extend(rows)
-        best_score = baseline['expression_swd']
-        save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(0, baseline, averaged=True))
+        initial, rows = evaluate(ema_vae, ema_field, x, batches, anchor, intervals, center, scale, cfg, 0)
+        validation.append(initial); by_interval.extend(rows)
+        best_score = initial['expression_swd']
+        save_checkpoint(cfg.output_dir/'best_model.pt', snapshot(0, initial, averaged=True))
     (cfg.output_dir/'config.json').write_text(json.dumps(vars(cfg), indent=2, default=str))
     obs[['source', 'stage', 'split']].to_csv(cfg.output_dir/'cell_splits.csv.gz', compression='gzip')
     pd.DataFrame(interval_report(intervals)).to_csv(cfg.output_dir/'intervals.csv', index=False)
