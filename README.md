@@ -23,11 +23,12 @@ Cell counts after preprocessing:
 
 ## Submission Score
 
-Joint VAE–flow model:
+Latest E12.5 submission: exclude marker-annotated neural crest/peripheral neural-like (C5), foregut-like epithelial (C11), and hepatic/hepatoblast-like (C15) clusters, retaining 4,751 of 5,118 generated cells.
 
-| Overall | de_score | de_direction | mmd_u | variogram |
-| ---: | ---: | ---: | ---: | ---: |
-| **74.91** | 72.5 | 81.9 | 69.5 | 77.3 |
+| Submission | Overall | de_score | de_direction | mmd_u | variogram |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous joint VAE–flow | 74.91 | 72.5 | 81.9 | 69.5 | 77.3 |
+| Filtered E12.5 | **75.43** | 72.7 | 82.3 | 70.0 | 78.5 |
 
 ## TODO
 
