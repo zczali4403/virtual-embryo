@@ -7,6 +7,7 @@ Experiments for [Virtual Embryo Challenge](https://virtualembryo.ai/challenge) T
 1. Pretrain a Hurdle VAE on official and external datasets.
 2. Build BBKNN neighbors in HVG–PCA space. Use connectivity-weighted contrastive learning and ordinal stage supervision to shape the latent representation.
 3. Jointly optimize the pretrained VAE and a randomly initialized OT flow between adjacent observed stages within each dataset. Retain the VAE objectives and anchor posterior means to the pretrained embeddings.
+4. Filter likely non-cardiac populations from E12.5 predictions using marker-based annotation, reflecting the [official sampling protocol](https://virtualembryo.ai/challenge/data-protocol): hearts were dissected with most surrounding tissue removed.
 
 ## Datasets
 
