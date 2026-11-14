@@ -35,6 +35,6 @@ Submission file: `predicted_E12.5_otfm_4231_filtered_C9_C17_C1_C5_minus500.h5ad`
 
 The same expression UMAP for the 4,231 submitted cells, colored by provisional marker annotations and E10.5 source cell types. Source labels describe the input cells, not the predicted identities.
 
-![Predicted E12.5 colored by provisional marker annotation](docs/figures/task1_e12p5_annotation.png)
+<img src="docs/figures/task1_e12p5_annotation.png" alt="E12.5 annotation" width="700">
 
-![Predicted E12.5 colored by E10.5 source cell type](docs/figures/task1_e12p5_source_celltype.png)
+<img src="docs/figures/task1_e12p5_source_celltype.png" alt="E12.5 colored by E10.5 source cell type" width="700">
