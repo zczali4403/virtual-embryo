@@ -28,4 +28,4 @@ Paths below are relative to `data/`; annotation columns belong to `obs`.
 
 Outputs use `output/task1/01.hurdle_vae/` for pretraining and `output/task1/02.joint_training/` for joint training. Caches and pretrained weights must satisfy the permitted-stage policy; disclose all external sources with the submission.
 
-The current P3 run uses `--p3-validation` and 162,462 cells from four datasets. Its E12.5 submission is `output/task1/02.joint_training/predict_E10.5_to_E12.5/predicted_E12.5_otfm_4731_filtered_C9_C17.h5ad`; annotation removes C9/C17 and retains C3. Re-annotate new predictions before filtering, since cluster IDs can change.
+The current P3 run uses `--p3-validation` and 162,462 cells from four datasets. Its E12.5 submission is `output/task1/02.joint_training/predict_E10.5_to_E12.5/predicted_E12.5_otfm_4231_filtered_C9_C17_C1_C5_minus500.h5ad`; annotation removes C9/C17 and retains C3, followed by random removal of 500 cells from pooled C1/C5 (seed 2026). Re-annotate new predictions before filtering, since cluster IDs can change.
