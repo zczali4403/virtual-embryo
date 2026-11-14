@@ -1,4 +1,4 @@
-"""Load the five datasets, align genes and cache log1p(CP10K) expression."""
+"""Load permitted Task1 stages, align genes and cache log1p(CP10K) expression."""
 import hashlib
 import json
 import re
@@ -14,16 +14,15 @@ from scipy import sparse
 import torch
 
 
-SCHEMA = 'clean_official_baseline68_plus_figshare_all_logcp10k_v1'
+SCHEMA = 'task1_permitted_external_stages_logcp10k_v2'
 EXTERNAL_POLICY = {
-    'baseline_sources': 'E <= 9.5 or E > 13.5; explicit P stages; unknown/mixed stages excluded',
-    'figshare_29088062': 'ALL cells and stages; no temporal filtering',
+    'all_external_sources': 'E <= 9.5 or E > 13.5; explicit P stages; unknown/mixed stages excluded',
+    'figshare_29088062': 'Excluded: all available cells are E10.5-E13.5',
 }
-BATCH_NAMES = ['Official', 'E-MTAB-6967', 'figshare_29088062', 'GSE150817', 'GSE193346']
+BATCH_NAMES = ['Official', 'E-MTAB-6967', 'GSE150817', 'GSE193346']
 CACHE_NAME = 'training_input_NOT_FOR_SUBMISSION.h5ad'
 EXTERNAL_SPECS = (
     ('E-MTAB-6967', 'stage', 'celltype'),
-    ('figshare_29088062', 'time', 'celltype'),
     ('GSE150817', 'stage', 'cell_type'),
     ('GSE193346', 'stage', 'cell_type_spec'),
 )
@@ -36,10 +35,10 @@ def file_record(path):
 
 
 def official_stages(cfg):
-    return ('E8.5', 'E9.5', 'E10.5')
+    return ('E8.5', 'E9.5', 'E10.5') if cfg.p3_validation else ('E8.5', 'E9.5')
 
 
-def allowed_baseline_external_stage(value):
+def allowed_external_stage(value):
     """Fail closed on unknown/mixed stages; do not infer age from cell type."""
     label = str(value).strip()
     embryonic = re.fullmatch(r'E(\d+(?:\.\d+)?)', label)
@@ -47,6 +46,16 @@ def allowed_baseline_external_stage(value):
         day = float(embryonic.group(1))
         return 0 < day <= 9.5 or day > 13.5
     return re.fullmatch(r'P\d+(?:\.\d+)?', label) is not None
+
+
+def validate_data_policy(obs, settings):
+    if settings.get('schema') != SCHEMA:
+        raise ValueError('This cache/model predates the permitted-stage policy; retrain from scratch in a new directory')
+    official = obs.source.astype(str).eq('Official')
+    permitted = obs.stage.map(allowed_external_stage)
+    permitted.loc[official] = obs.loc[official, 'stage'].isin(settings['official_stages'])
+    if not obs.source.isin(BATCH_NAMES).all() or not permitted.all():
+        raise ValueError('Training cells include an excluded source or stage')
 
 
 class SparseExpression:
@@ -169,11 +178,9 @@ def linear_totals(log_x):
 
 def input_paths(cfg):
     paths = {
-        'official_E8p5': cfg.official_dir / 'E8.5_RNA.h5ad',
-        'official_E9p5': cfg.official_dir / 'E9.5_RNA.h5ad',
-        'official_E10p5': cfg.official_dir / 'E10.5_RNA.h5ad',
+        **{'official_' + stage.replace('.', 'p'): cfg.official_dir / f'{stage}_RNA.h5ad'
+           for stage in official_stages(cfg)},
         'E-MTAB-6967': cfg.emtab,
-        'figshare_29088062': cfg.figshare,
         'GSE150817': cfg.gse150817,
         'GSE193346': cfg.gse193346,
     }
@@ -254,32 +261,17 @@ def build_official(cfg, genes):
 
 def build_external(cfg, source, path, stage_column, celltype_column, genes, source_index):
     obs, var = h5_metadata(path, 'obs'), h5_metadata(path)
-    stage_filter = None
-    eligible = np.arange(len(obs))
-    if source != 'figshare_29088062':
-        if stage_column not in obs:
-            raise ValueError(f'Baseline selection needs explicit stage metadata: {source}')
-        keep = obs[stage_column].map(allowed_baseline_external_stage).to_numpy(dtype=bool)
-        eligible = np.flatnonzero(keep)
-        if not len(eligible):
-            raise ValueError(f'No cells under the baseline stage policy: {source}')
-        stage_filter = dict(
-            input_stage_cells=obs[stage_column].astype(str).value_counts().to_dict(),
-            retained_stage_cells=obs.iloc[eligible][stage_column].astype(str).value_counts().to_dict(),
-            excluded_cells=int((~keep).sum()),
-            rule='E <= 9.5 or E > 13.5; explicit P stages allowed; unknown stages excluded')
-        print(f'Baseline stage filter {source}: retain {len(eligible):,}/{len(obs):,}; exclude {(~keep).sum():,}', flush=True)
-    else:
-        stage_filter = dict(input_stage_cells=obs[stage_column].astype(str).value_counts().to_dict(),
-                            retained_stage_cells=obs[stage_column].astype(str).value_counts().to_dict(),
-                            excluded_cells=0, rule=EXTERNAL_POLICY['figshare_29088062'])
-        print(f'Figshare ALL stages: retain {len(eligible):,}/{len(obs):,} cells; RESEARCH experiment.', flush=True)
-    # Mixed collections have no unique chronological target; remove before graph/training.
-    mixed = obs[stage_column].astype(str).str.contains('mixed', case=False, regex=False).to_numpy()
-    eligible = eligible[~mixed[eligible]]
+    keep = obs[stage_column].map(allowed_external_stage).to_numpy(dtype=bool)
+    eligible = np.flatnonzero(keep)
     if not len(eligible):
-        raise ValueError(f'No cells remain after mixed-stage removal: {source}')
-    stage_filter['mixed_cells_removed'] = int(mixed.sum())
+        raise ValueError(f'No permitted external stages: {source}')
+    mixed = obs[stage_column].astype(str).str.contains('mixed', case=False, regex=False).to_numpy()
+    stage_filter = dict(
+        input_stage_cells=obs[stage_column].astype(str).value_counts().to_dict(),
+        retained_stage_cells=obs.iloc[eligible][stage_column].astype(str).value_counts().to_dict(),
+        excluded_cells=int((~keep).sum()), mixed_cells_removed=int(mixed.sum()),
+        rule=EXTERNAL_POLICY['all_external_sources'])
+    print(f'External stage filter {source}: retain {len(eligible):,}/{len(obs):,}; exclude {(~keep).sum():,}', flush=True)
     symbols = symbols_from_var(var)
     mapping, measured = projection(symbols, genes)
     if not measured.any():
@@ -322,12 +314,15 @@ def prepare_input(cfg):
     settings = dict(schema=schema, seed=cfg.seed, max_cells_per_source=cfg.max_cells_per_source,
                     official_stages=list(official_stages(cfg)), batch_names=names,
                     official_input_kind='cleaned observed expression; NOT batch-decoded E10.5',
-                    external_stage_policy=EXTERNAL_POLICY, excluded_sources=[], research_only=True)
+                    p3_validation_opt_in=cfg.p3_validation,
+                    external_stage_policy=EXTERNAL_POLICY, excluded_sources=['figshare_29088062'])
     cache_dir = cfg.input_cache_dir or cfg.output_dir
     cache = cache_dir / CACHE_NAME
     manifest_path = cache_dir / 'input_manifest.json'
     if cache.exists():
         manifest = json.loads(manifest_path.read_text())
+        if manifest['settings'] != settings:
+            raise ValueError('Cached data selection differs from this run; use a new output/cache directory')
         a = ad.read_h5ad(cache)
         genes = a.var_names.tolist()
         print(f'Reuse normalized cache: {cache}', flush=True)
@@ -369,6 +364,7 @@ def prepare_input(cfg):
         temporary_manifest = manifest_path.with_suffix('.json.tmp')
         temporary_manifest.write_text(json.dumps(manifest, indent=2, allow_nan=False))
         temporary_manifest.replace(manifest_path)
+    validate_data_policy(a.obs, manifest['settings'])
     masks = np.stack([a.var['measured_' + name].to_numpy(dtype=bool) for name in names])
     batch_array = a.obs.source.astype(str).map({s: i for i, s in enumerate(names)}).to_numpy(dtype=np.int64)
     sources = manifest['sources']
@@ -392,6 +388,12 @@ def stage_order(values):
     labels.sort(key=key)
     mapping = {label: i for i, label in enumerate(labels)}
     return labels, np.array([mapping[str(v)] for v in values], dtype=np.int64)
+
+
+def flow_stage_times(stage_labels):
+    # Prediction times are labels only; no target expression enters training.
+    labels, _ = stage_order([*stage_labels, 'E10.5', 'E12.5'])
+    return {label: float(i) for i, label in enumerate(labels)}
 
 
 def build_graph(x, obs, genes, gene_mask, fingerprint, cfg):

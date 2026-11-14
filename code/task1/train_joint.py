@@ -60,23 +60,26 @@ def load_data(cfg):
     import numpy as np
     from scipy import sparse
     import torch
-    from vae.data import CACHE_NAME, SparseExpression, read_sparse_x, stage_order
+    from vae.data import CACHE_NAME, SCHEMA, SparseExpression, read_sparse_x, stage_order, flow_stage_times, validate_data_policy
     from flow.model import METHOD
 
     model_path = cfg.vae_dir/'model.pt'
     vae_saved = torch.load(model_path, map_location='cpu', weights_only=True)
+    settings = vae_saved['input_fingerprint']['data_settings']
+    if settings.get('schema') != SCHEMA:
+        raise ValueError('Pretrained VAE uses the old data policy; train a new permitted-stage VAE first')
     embedding = cfg.vae_dir/'embeddings_ALL_NOT_FOR_SUBMISSION.h5ad'
     with h5py.File(embedding, 'r') as handle:
         obs = read_elem(handle['obs'])[['source', 'stage', 'celltype_original']].copy()
         z = np.asarray(handle['obsm']['X_vae'], dtype=np.float32)
+    validate_data_policy(obs, settings)
     identifier_hash = hashlib.sha256('\n'.join(obs.index.astype(str)).encode()).hexdigest()
     if identifier_hash != vae_saved['input_fingerprint']['training_cell_ids_sha256']:
         raise ValueError('Reference embedding cell IDs do not match the pretrained VAE')
     if z.shape != (len(obs), vae_saved['architecture']['latent']) or not np.isfinite(z).all():
         raise ValueError('Invalid reference embeddings')
     obs['embedding_row'] = np.arange(len(obs))
-    labels, _ = stage_order(vae_saved['stage_labels'])
-    stage_times = {label: float(i) for i, label in enumerate(labels)}
+    stage_times = flow_stage_times(vae_saved['stage_labels'])
     if cfg.time_map:
         stage_times = {str(k): float(v) for k, v in json.loads(cfg.time_map.read_text()).items()}
     ordered, _ = stage_order(stage_times)

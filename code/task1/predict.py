@@ -85,7 +85,7 @@ def run(cfg):
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
     expression = ad.AnnData(sparse.vstack(pieces, format='csr'), obs=metadata,
                             var=pd.DataFrame(index=saved['gene_names']))
-    path = cfg.output_dir/f'predicted_{cfg.end}_otfm_{cfg.cells}_RESEARCH.h5ad'
+    path = cfg.output_dir/f'predicted_{cfg.end}_otfm_{cfg.cells}.h5ad'
     expression.write_h5ad(path, compression='gzip')
     output = ad.AnnData(endpoint.cpu().numpy(), obs=metadata.copy())
     output.obsm['X_vae'] = output.X.copy()

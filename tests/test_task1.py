@@ -11,6 +11,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import contextlib
+import numpy as np
 
 import pandas as pd
 import torch
@@ -202,6 +205,92 @@ class ExperimentConfiguration(unittest.TestCase):
         cfg = parser(['--config', str(ROOT/'configs/task1/vae.json'), '--positive-loss', 'mse'])
         self.assertEqual(cfg.positive_loss, 'mse')
         self.assertEqual(cfg.output_dir.name, '01.hurdle_mse_vae')
+
+
+class PermittedDataPolicy(unittest.TestCase):
+    def test_external_stage_boundaries(self):
+        from vae.data import allowed_external_stage
+        for stage in ('E6.75', 'E8.5', 'E9.5', 'E13.5001', 'E14.5', 'P0', 'P9'):
+            self.assertTrue(allowed_external_stage(stage), stage)
+        for stage in ('E0', 'E9.5001', 'E10.5', 'E11.5', 'E12.5', 'E13.5',
+                      'mixed_gastrulation', 'unknown', 'E8.5/E10.5', 'nan'):
+            self.assertFalse(allowed_external_stage(stage), stage)
+
+    def test_official_validation_requires_explicit_selection(self):
+        from train_vae import arguments
+        from vae.data import input_paths, official_stages
+        cfg = arguments([])
+        self.assertEqual(official_stages(cfg), ('E8.5', 'E9.5'))
+        self.assertNotIn('official_E10p5', input_paths(cfg))
+        self.assertNotIn('figshare_29088062', input_paths(cfg))
+        cfg = arguments(['--p3-validation'])
+        self.assertEqual(official_stages(cfg), ('E8.5', 'E9.5', 'E10.5'))
+        self.assertIn('official_E10p5', input_paths(cfg))
+
+    def test_old_cache_and_pretrained_model_are_rejected(self):
+        from train_vae import arguments
+        from train_joint import arguments as joint_arguments, load_data
+        from vae.data import CACHE_NAME, prepare_input
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/CACHE_NAME).touch()
+            (root/'input_manifest.json').write_text(json.dumps({'settings': {'schema': 'old_research'}}))
+            cfg = arguments(['--output-dir', temporary])
+            with patch('vae.data.ad.read_h5ad', side_effect=AssertionError('Old expression must not be read')):
+                with self.assertRaisesRegex(ValueError, 'Cached data selection'):
+                    prepare_input(cfg)
+            torch.save({'input_fingerprint': {'data_settings': {'schema': 'old_research'}}}, root/'model.pt')
+            with self.assertRaisesRegex(ValueError, 'old data policy'):
+                load_data(joint_arguments(['--vae-dir', temporary]))
+
+    def test_real_preparation_filters_external_cells_and_has_no_figshare_dependency(self):
+        import anndata as ad
+        from scipy import sparse
+        from train_vae import arguments
+        from vae.data import prepare_input, allowed_external_stage, validate_data_policy
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            genes = pd.DataFrame(index=['g1', 'g2', 'g3', 'g4'])
+            counts = np.array([[1, 2, 0, 1], [0, 1, 3, 0]], dtype=np.float32)
+            x = sparse.csr_matrix(np.log1p(counts/counts.sum(1, keepdims=True)*10000.))
+            for stage in ('E8.5', 'E9.5'):
+                ad.AnnData(x.copy(), obs=pd.DataFrame(index=['a', 'b']), var=genes).write_h5ad(root/f'{stage}_RNA.h5ad')
+            stages = ['E8.5', 'E9.5', 'E9.5001', 'E10.5', 'E11.5', 'E12.5', 'E13.5', 'E14.5', 'P0', 'mixed']
+            external = ad.AnnData(sparse.csr_matrix(np.tile(counts[0], (len(stages), 1))),
+                obs=pd.DataFrame({'stage': stages}, index=[f'c{i}' for i in range(len(stages))]), var=genes)
+            external.write_h5ad(root/'external.h5ad')
+            out = root/'out'; out.mkdir()
+            cfg = arguments(['--official-dir', temporary, '--output-dir', str(out),
+                '--emtab', str(root/'external.h5ad'), '--gse150817', str(root/'external.h5ad'),
+                '--gse193346', str(root/'external.h5ad')])
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = prepare_input(cfg)
+                reused = prepare_input(cfg)
+            _, _, obs, _, names, fingerprint, masks = result
+            self.assertEqual(len(obs), 16)
+            self.assertEqual(names, ['Official', 'E-MTAB-6967', 'GSE150817', 'GSE193346'])
+            self.assertEqual(masks.shape, (4, 4))
+            self.assertNotIn('official_E10p5', fingerprint['sources'])
+            self.assertTrue(obs.loc[obs.source.ne('Official'), 'stage'].map(allowed_external_stage).all())
+            self.assertEqual(result[5]['sha256'], reused[5]['sha256'])
+            bad = obs.copy()
+            bad['stage'] = bad.stage.astype(str)
+            bad.loc[bad.source.eq('GSE193346'), 'stage'] = 'E12.5'
+            with self.assertRaisesRegex(ValueError, 'excluded source or stage'):
+                validate_data_policy(bad, fingerprint['data_settings'])
+
+    def test_unobserved_prediction_times_do_not_create_ot_training_pairs(self):
+        from vae.data import flow_stage_times
+        times = flow_stage_times(['E8.5', 'E9.5', 'E14.5', 'E16.5', 'P0'])
+        self.assertLess(times['E9.5'], times['E10.5'])
+        self.assertLess(times['E10.5'], times['E12.5'])
+        self.assertLess(times['E12.5'], times['E14.5'])
+        obs = pd.DataFrame({'source': ['Official', 'Official', 'External', 'External'],
+                            'stage': ['E8.5', 'E9.5', 'E14.5', 'E16.5'], 'split': 'train'})
+        obs['time'] = obs.stage.map(times)
+        intervals = make_intervals(obs)
+        self.assertEqual({(p['stage0'], p['stage1']) for p in intervals},
+                         {('E8.5', 'E9.5'), ('E14.5', 'E16.5')})
 
 
 class PortableEntrypoints(unittest.TestCase):

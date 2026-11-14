@@ -13,7 +13,8 @@ def arguments(argv=None):
     p.add_argument('--config', type=Path, help='JSON parameter file; command-line options override it')
     p.add_argument('--official-dir', type=Path, default=ROOT/'data/official_data/task1/cleaned')
     p.add_argument('--emtab', type=Path, default=ROOT/'data/E-MTAB-6967/E-MTAB-6967.h5ad')
-    p.add_argument('--figshare', type=Path, default=ROOT/'data/figshare_29088062/figshare_29088062.h5ad')
+    p.add_argument('--p3-validation', action='store_true',
+                   help='Include official E10.5 only if already unlocked through the official P3 opt-in')
     p.add_argument('--gse150817', type=Path, default=ROOT/'data/GSE150817/GSE150817.h5ad')
     p.add_argument('--gse193346', type=Path, default=ROOT/'data/GSE193346/GSE193346.h5ad')
     p.add_argument('--output-dir', type=Path)
@@ -82,7 +83,7 @@ def run(cfg):
     embedding_path = cfg.output_dir/'embeddings_ALL_NOT_FOR_SUBMISSION.h5ad'
     embedding.write_h5ad(embedding_path, compression='gzip')
     reconstructed = sampled_official_audit(model, x, batches, embedding, genes, cfg)
-    reconstructed.write_h5ad(cfg.output_dir/'reconstructed_Official_E8.5_E9.5_E10.5_SAMPLE_NOT_FOR_SUBMISSION.h5ad', compression='gzip')
+    reconstructed.write_h5ad(cfg.output_dir/'reconstructed_Official_SAMPLE_NOT_FOR_SUBMISSION.h5ad', compression='gzip')
     (cfg.output_dir/'summary.json').write_text(json.dumps(dict(
         status='complete', model_type=model.model_type, epochs=history[-1]['epoch'],
         cells=len(obs), genes=len(genes), latent_dimensions=cfg.latent,
