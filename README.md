@@ -39,15 +39,28 @@ The same expression UMAP for the 4,231 submitted cells, colored by provisional m
 
 ## Task 3 — β-catenin knockout at E8.75
 
-The current prediction models the knockout by changing cell proportions. Each selected cell contributes its observed E8.5 wild-type (WT) expression values across the 500 Task 3 genes and its original 3D coordinates.
+### Current Strategy
 
-1. **Identify the starting cells (6,000).** Match the baseline cells to the official E8.5 WT heart atlas by unique 3D coordinates. Confirm each match across all 500 genes and transfer the most detailed available cell-type annotation.
-2. **Adjust for developmental stage (6,000 → 5,032).** Use E8.75 WT proportions to reduce four populations that are rarer at that stage. Retain 3 of 222 LPM cells, 6 of 363 SOM cells, 10 of 279 caudal epiblast cells and 4 of 66 hindgut cells. Remove the 61 cells labeled `Unknown`.
+1. Match 6,000 baseline cells to the E8.5 wild-type (WT) heart atlas by 3D coordinates. Verify each match across all 500 genes and transfer the most detailed available cell-type annotation.
+2. Adjust cell proportions using E8.75 WT as the reference. Retain 3 of 222 LPM cells, 6 of 363 SOM cells, 10 of 279 caudal epiblast cells and 4 of 66 hindgut cells. Removing the 61 cells labeled `Unknown` leaves 5,032 cells.
+3. Model the reported reduction in *Isl1* expression in the second heart field by downsampling *Isl1*-positive cells. Retain 8 of 47 in the anterior second heart field and 1 of 7 in the posterior second heart field.
+4. Model the shortened outflow tract by removing 9 of 78 outflow tract/right ventricular cardiomyocytes, using 3D coordinates to select cells on the presumed outflow tract side. Each retained cell contributes its original WT expression profile and coordinates. [Klaus et al., PNAS (2007)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2141811/)
 
-   <img src="docs/figures/task3_wt_stage_proportions.png" alt="LPM, SOM, caudal epiblast and hindgut each account for less than 0.2% of the E8.75 WT sample, down from 1.09–6.00% at E8.5." width="900">
+### Datasets
 
-3. **Model the knockout phenotype (5,032 → 4,978).** MesP1-Cre β-catenin mutants show reduced Isl1 expression in the anterior and posterior second heart field (SHF) and a shortened outflow tract. To model these findings, remove 39 anterior and 6 posterior SHF cells with detectable *Isl1*. This leaves 8 of 47 and 1 of 7 *Isl1*-positive cells, respectively. Remove 9 of 78 outflow tract/right ventricular cardiomyocytes using a spatial proxy for the outflow tract side. These counts are modeling choices. [Klaus et al., PNAS (2007)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2141811/)
+| Heart sample | Cells | Use |
+| --- | ---: | --- |
+| E8.5 WT | 23,710 | Source of the 6,000 baseline cells |
+| E8.75 WT | 24,826 | Reference for stage-specific proportions and joint UMAP |
+| E8.75 Gata4 knockout, replicate 1 | 42,257 | Joint UMAP comparison |
+| E8.75 Gata4 knockout, replicate 2 | 46,396 | Joint UMAP comparison |
 
-The **4,978 selected cells span 40 detailed cell types**. The UMAP below shows the simulated cells in an embedding fitted jointly with E8.75 WT and two E8.75 Gata4 knockout replicates. Label 11 marks the 195 cells whose detailed annotation is extraembryonic endoderm. One additional cell has that source annotation and appears under anterior SHF (label 6).
+LPM, SOM, caudal epiblast and hindgut each account for less than 0.2% of the E8.75 WT sample. The percentages below use all cells in each WT sample.
+
+<img src="docs/figures/task3_wt_stage_proportions.png" alt="Proportions of LPM, SOM, caudal epiblast and hindgut cells in the full E8.5 and E8.75 WT samples." width="900">
+
+### Predicted E8.75
+
+The expression UMAP shows the **4,978 simulated β-catenin knockout cells** colored by their 40 detailed cell types. The embedding was fitted jointly with E8.75 WT and both E8.75 Gata4 knockout replicates.
 
 <img src="docs/figures/task3_beta_catenin_ko_umap.png" alt="Expression UMAP of 4,978 simulated β-catenin knockout cells, colored and numbered by detailed cell type. The legend gives cell counts for all 40 types." width="900">
