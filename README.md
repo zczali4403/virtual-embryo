@@ -10,7 +10,8 @@ This project predicts E12.5 single-cell gene expression from earlier development
 2. Build BBKNN neighbors in HVG–PCA space. Use connectivity-weighted contrastive learning and ordinal stage supervision to shape the latent representation.
 3. Jointly optimize the pretrained VAE and a randomly initialized OT flow between adjacent observed stages within each dataset. Retain the VAE objectives and anchor posterior means to the pretrained embeddings.
 4. Filter likely non-cardiac populations from E12.5 predictions using marker-based annotation, reflecting the [official sampling protocol](https://virtualembryo.ai/challenge/data-protocol): hearts were dissected with most surrounding tissue removed. Downsample selected mesenchymal clusters.
-5. Apply post-processing to the predicted expression before submission.
+5. Apply post-processing to the predicted expression.
+6. Multiply the post-processed log-normalized expression values by 1.05 before submission.
 
 ### Datasets
 
@@ -30,7 +31,7 @@ Latest E12.5 submission retains **4,231 of 5,118 cells**: remove foregut-like ep
 
 | Submission | Overall | de_score | de_direction | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Joint VAE–flow + filtering, resampling and post-processing | **78.17** | 74.0 | 82.7 | 78.1 | 77.8 |
+| E12.5 prediction | **78.97** | 72.7 | 83.9 | 80.7 | 78.1 |
 
 ### Predicted E12.5
 
@@ -70,7 +71,7 @@ The final prediction contains **4,978 cells** across 40 detailed types, with 2,7
 
 | Submission | Overall | de_score | de_direction | severity_slope | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| E8.5 composition adjustment with E8.25 late WT donors | **72.38** | 63.2 | 70.8 | 94.2 | 61.0 | 60.4 |
+| E8.75 β-catenin knockout | **72.38** | 63.2 | 70.8 | 94.2 | 61.0 | 60.4 |
 
 ### Predicted E8.75
 
