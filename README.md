@@ -9,9 +9,10 @@ This project predicts E12.5 single-cell gene expression from earlier development
 1. Pretrain a Hurdle VAE on official and external single-cell datasets.
 2. Build BBKNN neighbors in HVG–PCA space. Use connectivity-weighted contrastive learning and ordinal stage supervision to shape the latent representation.
 3. Jointly optimize the pretrained VAE and a randomly initialized OT flow between adjacent observed stages within each dataset. Retain the VAE objectives and anchor posterior means to the pretrained embeddings.
-4. Filter likely non-cardiac populations from E12.5 predictions using marker-based annotation, reflecting the [official sampling protocol](https://virtualembryo.ai/challenge/data-protocol): hearts were dissected with most surrounding tissue removed. Downsample selected mesenchymal clusters.
+4. Use marker-based annotations to remove the foregut-like epithelial (C9) and hepatic/hepatoblast-like (C17) clusters, consistent with the heart dissection protocol. Retain the neural crest/peripheral neural-like cluster (C3) and randomly remove 500 cells from the pooled C1/C5 mesenchymal clusters (seed 2026). Cluster IDs refer to this prediction. [Official sampling protocol](https://virtualembryo.ai/challenge/data-protocol)
 5. Apply post-processing to the predicted expression.
-6. Multiply the post-processed log-normalized expression values by 1.05 before submission.
+6. Multiply the post-processed log-normalized expression values by 1.05.
+7. Randomly remove 200 of the 975 cells annotated as endocardial/endothelial, sampling across the three subtypes together (seed 2026).
 
 ### Datasets
 
@@ -27,15 +28,15 @@ Training cells after preprocessing:
 
 ### Submission Score
 
-Latest E12.5 submission retains **4,231 of 5,118 cells**: remove foregut-like epithelial (C9) and hepatic/hepatoblast-like (C17) clusters, then randomly remove 500 cells from the pooled C1/C5 mesenchymal clusters (seed 2026). Neural crest/peripheral neural-like cells (C3) are retained. Cluster IDs are specific to this prediction.
+The E12.5 submission retains **4,031 of 5,118 predicted cells**, including 775 endocardial/endothelial cells (19.23%).
 
 | Submission | Overall | de_score | de_direction | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| E12.5 prediction | **78.97** | 72.7 | 83.9 | 80.7 | 78.1 |
+| E12.5 prediction | **78.99** | 72.9 | 83.9 | 80.6 | 78.1 |
 
 ### Predicted E12.5
 
-Both panels show the expression UMAP computed before final post-processing for the 4,231 submitted cells. The left panel shows provisional marker annotations and the right panel shows the cell types of the E10.5 input cells.
+Both panels show the expression UMAP for the 4,231 cells before expression post-processing and endocardial/endothelial downsampling. The left panel shows provisional marker annotations and the right panel shows the cell types of the E10.5 input cells.
 
 <img src="docs/figures/task1_e12p5_umap.png" alt="E12.5 UMAP: annotation on the left and E10.5 source cell type on the right" width="900">
 
