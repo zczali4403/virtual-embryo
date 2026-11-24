@@ -10,6 +10,7 @@ This project predicts E12.5 single-cell gene expression from earlier development
 2. Build BBKNN neighbors in HVG–PCA space. Use connectivity-weighted contrastive learning and ordinal stage supervision to shape the latent representation.
 3. Jointly optimize the pretrained VAE and a randomly initialized OT flow between adjacent observed stages within each dataset. Retain the VAE objectives and anchor posterior means to the pretrained embeddings.
 4. Filter likely non-cardiac populations from E12.5 predictions using marker-based annotation, reflecting the [official sampling protocol](https://virtualembryo.ai/challenge/data-protocol): hearts were dissected with most surrounding tissue removed. Downsample selected mesenchymal clusters.
+5. Apply post-processing to the predicted expression before submission.
 
 ### Datasets
 
@@ -29,11 +30,11 @@ Latest E12.5 submission retains **4,231 of 5,118 cells**: remove foregut-like ep
 
 | Submission | Overall | de_score | de_direction | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Joint VAE–flow + filtering and resampling | **76.62** | 74.0 | 82.7 | 72.4 | 78.6 |
+| Joint VAE–flow + filtering, resampling and post-processing | **78.17** | 74.0 | 82.7 | 78.1 | 77.8 |
 
 ### Predicted E12.5
 
-The same expression UMAP for the 4,231 submitted cells, colored by provisional marker annotations and E10.5 source cell types. Source labels describe the input cells, not the predicted identities.
+Both panels show the expression UMAP computed before final post-processing for the 4,231 submitted cells. The left panel shows provisional marker annotations and the right panel shows the cell types of the E10.5 input cells.
 
 <img src="docs/figures/task1_e12p5_umap.png" alt="E12.5 UMAP: annotation on the left and E10.5 source cell type on the right" width="900">
 
