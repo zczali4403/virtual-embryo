@@ -14,6 +14,7 @@ This project predicts E12.5 single-cell gene expression from earlier development
 6. Multiply the post-processed log-normalized expression values by 1.05.
 7. Randomly remove 200 of the 975 cells annotated as endocardial/endothelial, sampling across the three subtypes together (seed 2026).
 8. Adjust the predicted expression values.
+9. Shuffle the cell rows using random seed 2026.
 
 ### Datasets
 
@@ -33,7 +34,7 @@ The E12.5 prediction retains **4,031 of 5,118 predicted cells**, including 775 e
 
 | Submission | Overall | de_score | de_direction | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| E12.5 prediction | **79.54** | 73.3 | 84.0 | 81.6 | 78.6 |
+| E12.5 prediction | **79.65** | 73.3 | 84.0 | 81.9 | 78.7 |
 
 ### Predicted E12.5
 
