@@ -48,13 +48,13 @@ We use E8.5 wild-type (WT) cells as the expression baseline for the E8.75 predic
 2. Adjust cell proportions using E8.75 WT as the reference. Retain 3 of 222 LPM cells, 6 of 363 SOM cells, 10 of 279 caudal epiblast cells and 4 of 66 hindgut cells. Removing the 61 cells labeled `Unknown` leaves 5,032 cells.
 3. Model the reduction in *Isl1* expression reported in the anterior and posterior second heart field of MesP1-Cre β-catenin mutants. In the simulation, retain 8 of 47 anterior and 1 of 7 posterior *Isl1*-positive cells. [Klaus et al., PNAS (2007), Fig. 3B–C](https://pmc.ncbi.nlm.nih.gov/articles/PMC2141811/)
 4. Model the shortened outflow tract observed in the mutants. Use 3D coordinates to select and remove 9 of 78 outflow tract/right ventricular cardiomyocytes on the presumed outflow tract side. Each retained cell contributes its original WT expression profile and coordinates. [Klaus et al., PNAS (2007), Fig. 3D–E](https://pmc.ncbi.nlm.nih.gov/articles/PMC2141811/)
-5. For submission 02, replace half of the 4,368 cells in 33 matched cell types with E8.25 late WT cells of the corresponding type. Match *Isl1* detection status within the anterior and posterior second heart fields. This preserves the cell-type counts from version 01.
+5. Among the 4,368 E8.5 cells whose types are also represented at E8.25 late, replace half with E8.25 late WT cells. Pair cells by type across all 33 matched types and by *Isl1* detection status within the anterior and posterior second heart fields.
 
 ### Datasets
 
 | Heart sample | Cells | Use |
 | --- | ---: | --- |
-| E8.25 late WT | 58,716 | Donor cells for submission 02 |
+| E8.25 late WT | 58,716 | Donor cells for within-type replacement |
 | E8.5 WT | 23,710 | Source of the 6,000 baseline cells |
 | E8.75 WT | 24,826 | Reference for stage-specific proportions and joint UMAP |
 | E8.75 Gata4 knockout, replicate 1 | 42,257 | Joint UMAP comparison |
@@ -66,14 +66,14 @@ LPM, SOM, caudal epiblast and hindgut each account for less than 0.2% of the E8.
 
 ### Submission Score
 
-Submission 02 contains **4,978 cells** across 40 detailed types, with 2,794 from E8.5 WT and 2,184 from E8.25 late WT.
+The final prediction contains **4,978 cells** across 40 detailed types, with 2,794 from E8.5 WT and 2,184 from E8.25 late WT.
 
 | Submission | Overall | de_score | de_direction | severity_slope | mmd_u | variogram |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 02 · E8.25 late WT half replacement | **72.38** | 63.2 | 70.8 | 94.2 | 61.0 | 60.4 |
+| E8.5 composition adjustment with E8.25 late WT donors | **72.38** | 63.2 | 70.8 | 94.2 | 61.0 | 60.4 |
 
 ### Predicted E8.75
 
-The expression UMAP shows the 4,978 cells in **version 01**, before donor replacement, colored by their 40 detailed cell types. The embedding was fitted jointly with E8.75 WT and both E8.75 Gata4 knockout replicates.
+The expression UMAP shows the 4,978 selected E8.5 WT cells before donor replacement, colored by their 40 detailed cell types. The embedding was fitted jointly with E8.75 WT and both E8.75 Gata4 knockout replicates.
 
 <img src="docs/figures/task3_beta_catenin_ko_umap.png" alt="Expression UMAP of 4,978 simulated β-catenin knockout cells, colored and numbered by detailed cell type. The legend gives cell counts for all 40 types." width="900">
