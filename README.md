@@ -100,3 +100,11 @@ Cell counts refer to the official MERFISH samples before selection.
 | Official *Gata4* knockout, replicate 1 | 42,257 | E8.75 |
 | Official *Gata4* knockout, replicate 2 | 46,396 | E8.75 |
 | **Total** | **137,189** | **2 distinct stages** |
+
+## License
+
+Our original code is distributed under the [MIT License](LICENSE). External datasets retain their respective terms of use. The official datasets are governed by the [Virtual Embryo Challenge Terms of Use](https://virtualembryo.ai/challenge/terms).
+
+## Acknowledgments
+
+We thank the Virtual Embryo Challenge organizers for running the competition and Dr. Qingquan Zhang, Dr. Neil Chi, and the Chi lab at UC San Diego for generating the challenge datasets. We also thank the researchers who shared the external datasets listed above.
