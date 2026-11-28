@@ -35,3 +35,24 @@ Measured RNA cohorts used for training.
 | GSE244783 | 13,726 | E8.5, E16.5 |
 | GSE272154 (wild type) | 5,340 | E14.5 |
 | **Total** | **23,097** | **4 distinct stages** |
+
+## Task 2 — Spatial expression prediction
+
+### E7.75 embryo interpolation
+
+We generated 4,000 predicted E7.75 cell profiles on a 497-gene MERFISH panel and assigned each profile a 3D position.
+
+**Expression interpolation.** We sampled 2,048 cells from each of four embryonic stages to train a graph autoencoder. The encoder learned a 32-dimensional representation of each cell from its expression, its aligned coordinates and information from its 15 nearest spatial neighbors. We combined distances in this representation with distances in physical space to compute a Sinkhorn optimal transport plan between E7.5 and E8.0, with uniform cell weights within each stage. To represent the temporal midpoint, we sampled cell pairs with replacement and, for each pair, copied the complete measured expression profile of one cell, choosing either stage with equal probability.
+
+**Spatial reconstruction.** We aligned the E7.5 and E8.0 embryos using the expression-weighted centroids of shared genes. We then matched spatial positions one-to-one across the two stages and chose one position from each pair with equal probability to form an E7.75 template.
+
+We kept each expression profile fixed and matched its position in our earlier E7.25-based layout to a position in the template. To guide the deformation, we compared the spatial distributions of 128 genes using optimal transport and grouped them into 12 programs. We smoothed cell displacements more strongly between neighbors with similar program activity, then restored the root-mean-square radius of the starting layout. The comparison of gene distributions was inspired by [GeneSPOT](https://github.com/YSTLab/GeneSPOT).
+
+#### Datasets
+
+Cell counts refer to the official embryo MERFISH data before sampling.
+
+| Dataset | Cells | Stages |
+| --- | ---: | --- |
+| Official | 63,724 | E6.75, E7.25, E7.5, E8.0 |
+| **Total** | **63,724** | **4 distinct stages** |
