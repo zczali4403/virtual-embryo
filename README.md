@@ -19,7 +19,7 @@ Before we identified the sequencing protocol for the E12.5 target, we trained a 
 > [!IMPORTANT]
 > **We learned that the official E10.5 and E12.5 heart samples were profiled by single-nucleus multiomics.** The organizers used 10x Chromium Multiome to measure RNA expression and chromatin accessibility in the same nucleus. Task 1 uses the RNA measurements, so we chose embryonic heart references collected with the same type of assay. [Official sequencing protocol](https://virtualembryo.ai/challenge/data-protocol#multiome) · [Sampling by stage](https://virtualembryo.ai/challenge/data-protocol#sampling)
 
-### Revised Strategy for Single-Nucleus RNA
+### Current Strategy
 
 We pretrained a hurdle variational autoencoder (VAE) with a 192-dimensional latent space. Its decoder uses a Bernoulli model for whether a gene is detected in a nucleus and a Gamma distribution for its log-normalized expression level given detection. We then jointly trained the VAE and a flow model using optimal transport to align cell populations across adjacent stages. We used the official E10.5 RNA profiles to predict gene expression at E12.5.
 
