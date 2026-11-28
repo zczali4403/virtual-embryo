@@ -81,3 +81,22 @@ Cell counts cover the measured datasets only. We trained the translator on the E
 | Official MERFISH (heart task) | 221,606 | E9.5, E10.5 |
 | Task 1 heart RNA prediction | — | E12.5 |
 | **Total** | **246,585 measured** | **3 distinct stages** |
+
+## Task 3 — E8.75 β-catenin knockout prediction
+
+### Current Strategy
+
+1. **Wild-type template.** Loss of β-catenin in early mouse mesoderm impairs cardiac looping and right ventricular development. We hypothesized that some cells in the E8.75 knockout heart would retain earlier developmental states, so we started with 6,000 E8.5 wild-type (WT) cells. We retained fewer cells from tissues that were rare in the E8.75 WT heart. [Klaus et al., 2007](https://pubmed.ncbi.nlm.nih.gov/18000065/)
+2. **Expression in the *Mesp1* lineage.** In mouse cardiac progenitors, Wnt/β-catenin signaling influences *Gata4* expression through BMP4. This link motivated us to use *Gata4* knockout expression as a proxy for the response to β-catenin loss. For cells annotated as likely *Mesp1* descendants, we replaced the WT expression profiles with measured profiles from two E8.75 *Gata4* knockout samples. Each sample supplied 50% of the replacement profiles. We retained the WT profiles at the other positions, then scaled all expression values by the same factor. [Klaus et al., 2012](https://pmc.ncbi.nlm.nih.gov/articles/PMC3390862/)
+
+#### Datasets
+
+Cell counts refer to the official MERFISH samples before selection.
+
+| Dataset | Cells | Stages |
+| --- | ---: | --- |
+| Official WT heart | 23,710 | E8.5 |
+| Official WT heart | 24,826 | E8.75 |
+| Official *Gata4* knockout, replicate 1 | 42,257 | E8.75 |
+| Official *Gata4* knockout, replicate 2 | 46,396 | E8.75 |
+| **Total** | **137,189** | **2 distinct stages** |
