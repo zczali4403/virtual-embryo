@@ -58,3 +58,24 @@ Cell counts refer to the official embryo MERFISH data before sampling.
 | --- | ---: | --- |
 | Official | 63,724 | E6.75, E7.25, E7.5, E8.0 |
 | **Total** | **63,724** | **4 distinct stages** |
+
+### E12.5 heart extrapolation
+
+We translated the Task 1 E12.5 heart RNA forecast into MERFISH expression profiles on the 500-gene heart panel. We then assigned each expression profile a 3D position.
+
+**RNA-to-MERFISH translation.** We learned the mapping from two unpaired E10.5 assays. We first trained a 32-dimensional variational autoencoder on MERFISH counts to model each cell’s gene proportions and total molecule count. We then froze the MERFISH model and trained an RNA encoder to match each RNA nucleus to the latent distribution of its 24 nearest MERFISH cells on the shared panel, using compatible cell-type annotations where available. At inference, we passed the Task 1 E12.5 profiles through the RNA encoder and MERFISH decoder to sample molecule counts.
+
+We adjusted cell-type proportions and downsampled the predicted MERFISH counts to reduce the number of molecules per cell.
+
+**Spatial reconstruction.** We kept the resulting expression matrix and its row order fixed. We used the official E10.5 MERFISH data to learn 32 expression states in a 30-dimensional PCA space and selected distinct E10.5 positions as anchors for the predicted cells. For each anchor, we averaged the PCA coordinates of its 32 nearest neighbors in physical space. Within each expression state, we matched predicted cells one-to-one to the anchors whose neighborhood averages best fit their expression. Finally, we estimated the change in root-mean-square radius of cardiomyocytes between E9.5 and E10.5 and used that trend to scale the centered anchor coordinates.
+
+#### Datasets
+
+Cell counts cover the measured datasets only. We trained the translator on the E10.5 assays and applied it to the Task 1 E12.5 RNA prediction. The E9.5 MERFISH data provided the earlier reference for heart size.
+
+| Dataset | Cells | Stages |
+| --- | ---: | --- |
+| Official heart nuclear RNA | 24,979 | E10.5 |
+| Official MERFISH (heart task) | 221,606 | E9.5, E10.5 |
+| Task 1 heart RNA prediction | — | E12.5 |
+| **Total** | **246,585 measured** | **3 distinct stages** |
