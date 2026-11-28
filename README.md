@@ -48,6 +48,8 @@ We generated 4,000 predicted E7.75 cell profiles on a 497-gene MERFISH panel and
 
 We kept each expression profile fixed and matched its position in our earlier E7.25-based layout to a position in the template. To guide the deformation, we compared the spatial distributions of 128 genes using optimal transport and grouped them into 12 programs. We smoothed cell displacements more strongly between neighbors with similar program activity, then restored the root-mean-square radius of the starting layout. The comparison of gene distributions was inspired by [GeneSPOT](https://github.com/YSTLab/GeneSPOT).
 
+[Expression interpolation](code/task2/interpolate_expression.py) · [Spatial reconstruction](code/task2/interpolate_space.py)
+
 #### Datasets
 
 Cell counts refer to the official embryo MERFISH data before sampling.
