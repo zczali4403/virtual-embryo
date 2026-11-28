@@ -21,13 +21,17 @@ Before we identified the sequencing protocol for the E12.5 target, we trained a 
 
 ### Revised Strategy for Single-Nucleus RNA
 
-We pretrained a hurdle VAE with a 192-dimensional latent space, then jointly trained the VAE and a flow model using optimal transport to align cell populations across adjacent stages. We used the official E10.5 RNA profiles to predict gene expression at E12.5.
+We pretrained a hurdle variational autoencoder (VAE) with a 192-dimensional latent space. Its decoder uses a Bernoulli model for whether a gene is detected in a nucleus and a Gamma distribution for its log-normalized expression level given detection. We then jointly trained the VAE and a flow model using optimal transport to align cell populations across adjacent stages. We used the official E10.5 RNA profiles to predict gene expression at E12.5.
+
+[Hurdle VAE and latent flow](code/task1/model.py) · [Minibatch optimal transport](code/task1/transport.py) · [Joint training objective](code/task1/objectives.py)
 
 #### Datasets
 
+Measured RNA cohorts used for training.
+
 | Dataset | Cells | Stages |
 | --- | ---: | --- |
-| Official (source subset) | 4,031 | E10.5 |
+| Official | 4,031 | E10.5 |
 | GSE244783 | 13,726 | E8.5, E16.5 |
 | GSE272154 (wild type) | 5,340 | E14.5 |
 | **Total** | **23,097** | **4 distinct stages** |
