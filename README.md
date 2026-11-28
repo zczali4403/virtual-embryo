@@ -69,6 +69,8 @@ We adjusted cell-type proportions and downsampled the predicted MERFISH counts t
 
 **Spatial reconstruction.** We kept the resulting expression matrix and its row order fixed. We used the official E10.5 MERFISH data to learn 32 expression states in a 30-dimensional PCA space and selected distinct E10.5 positions as anchors for the predicted cells. For each anchor, we averaged the PCA coordinates of its 32 nearest neighbors in physical space. Within each expression state, we matched predicted cells one-to-one to the anchors whose neighborhood averages best fit their expression. Finally, we estimated the change in root-mean-square radius of cardiomyocytes between E9.5 and E10.5 and used that trend to scale the centered anchor coordinates.
 
+[RNA-to-MERFISH translation](code/task2/translate_expression.py) · [Cross-assay neighbors](code/task2/expression_anchors.py) · [Cell-type proportions and count downsampling](code/task2/adjust_composition.py) · [Spatial extrapolation](code/task2/extrapolate_space.py)
+
 #### Datasets
 
 Cell counts cover the measured datasets only. We trained the translator on the E10.5 assays and applied it to the Task 1 E12.5 RNA prediction. The E9.5 MERFISH data provided the earlier reference for heart size.
