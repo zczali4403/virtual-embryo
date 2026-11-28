@@ -1,5 +1,9 @@
 # Virtual Embryo Challenge
 
+🎉 **Congratulations, Team Mechano!**
+
+On the provisional P3 test leaderboard, our team from **Fudan University** ranks **second overall in the Human Team track** (246.7 points) and **first on Task 1 across both tracks** (89.0 points). [Official leaderboard](https://virtualembryo.ai/challenge/leaderboard)
+
 ## Task 1 — E12.5 heart expression prediction
 
 ### Initial Strategy
